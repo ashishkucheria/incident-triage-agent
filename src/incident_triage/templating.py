@@ -26,8 +26,17 @@ _SECRETS = [
     (re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"), "<SECRET>"),
     # API keys with a recognisable prefix (sk-..., GitHub, Google)
     (re.compile(r"\b(?:sk-[\w-]{20,}|gh[pousr]_[A-Za-z0-9]{20,}|AIza[\w-]{30,})"), "<SECRET>"),
-    # password=..., token: ..., and JSON style "password": "..." (key and value may be quoted)
-    (re.compile(r"""(?i)(["']?\b(?:password|passwd|pwd|token|secret|api[_-]?key)["']?\s*[=:]\s*)"""
+    # Passwords inside connection URLs: postgres://user:password@host. The password may contain
+    # "/" or "@" (up to the last "@"), but not "?" or "#", so a query such as ?to=a@b is left alone.
+    (re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://[^\s/:@]*:)[^\s?#]+(?=@)"), r"\1<SECRET>"),
+    # An unquoted password may contain spaces: mask up to the next "key=", "," or ";", or the line end.
+    (re.compile(r"""(?i)((?<![a-z0-9])(?:(?:db|user|admin|root)[_-]?)?(?:password|passwd|pwd)\s*[=:]\s*)"""
+                r"""(?!["'])[^\r\n,;]*?(?=\s+[\w.-]+\s*[=:]|[,;]|$)"""), r"\1<SECRET>"),
+    # password=..., client_secret: ..., and JSON style "accessToken": "..." (key and value may be quoted).
+    # "_", "-" and "." separate words, so AWS_SECRET_ACCESS_KEY matches. Joined names must start with a
+    # listed prefix, so a Java exception such as "InvalidToken: block expired" is left alone.
+    (re.compile(r"""(?i)((?<![a-z0-9])(?:(?:client|access|refresh|id|session|auth|db|user)[_-]?)?"""
+                r"""(?:password|passwd|pwd|token|secret|(?:api|access|private|secret)[_-]?key)["']?\s*[=:]\s*)"""
                 r"""(?:"[^"]*"|'[^']*'|\S+)"""), r"\1<SECRET>"),
 ]
 _EMAIL  = (re.compile(r"\b[\w.+-]+@[\w-]+\.[\w.-]+\b"), "<EMAIL>")
