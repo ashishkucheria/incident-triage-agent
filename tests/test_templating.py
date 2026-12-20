@@ -43,6 +43,15 @@ SECRETS = [
     ('{"password": "hunter2"}', "hunter2"),
     ('{"user":"bob","api_key":"abc123"}', "abc123"),
     ("{'token': 'two words'}", "two words"),
+    ("client_secret=Zx81kqPmFake", "Zx81kqPmFake"),
+    ("access_token=Zx81kqPmFake", "Zx81kqPmFake"),
+    ("refresh_token: Zx81kqPmFake", "Zx81kqPmFake"),
+    ("AWS_SECRET_ACCESS_KEY=Zx81kqPmFake", "Zx81kqPmFake"),
+    ('{"clientSecret": "Zx81kqPmFake"}', "Zx81kqPmFake"),
+    ("X-Api-Key: Zx81kqPmFake", "Zx81kqPmFake"),
+    ("connect postgres://bob:Zx81kqPmFake@dbhost:5432/x failed", "Zx81kqPmFake"),
+    ("redis://:Zx81kqPmFake@cache:6379 refused", "Zx81kqPmFake"),
+    ("amqp://bob:Zx81@kqPmFake@mq/vhost", "kqPmFake"),
 ]
 
 
@@ -52,6 +61,12 @@ def test_secrets_are_removed_by_mask_and_template(line, secret):
     assert secret not in template(line)
 
 
-def test_ordinary_text_is_not_masked():
-    line = "bearer authentication failed for block blk_123"
+@pytest.mark.parametrize("line", [
+    "bearer authentication failed for block blk_123",
+    "max_tokens=16000 reached",
+    "token_type=Bearer secret_name=db-creds",
+    "SecretManager$InvalidToken: block access token expired",
+    "GET http://dbhost:8080/status timed out",
+])
+def test_ordinary_text_is_not_masked(line):
     assert mask(line) == line

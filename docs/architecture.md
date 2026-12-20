@@ -12,8 +12,8 @@ Splitting a long log into separate incidents is a v2 problem.
 
 | | v1 (build now) | Later |
 |---|---|---|
-| Log formats | HDFS (development), BGL (evaluation) | Any Loghub format via new parser |
-| LLM providers | Anthropic (default), Fake (tests) | Google, OpenAI, local Llama |
+| Log formats | HDFS | BGL (for evaluation), then any Loghub format via a new parser |
+| LLM providers | Anthropic (default), Google, Fake (tests) | OpenAI, local Llama |
 | Learning | Offline evals | Feedback loop from Jira (v2) |
 | Input | Batch file | Streaming (v2) |
 
@@ -42,11 +42,11 @@ input small enough to fit in one prompt.
 | # | Module | Input | Output | Responsibility |
 |---|---|---|---|---|
 | 1 | `ingest.py` | file path + format | `list[LogEvent]` + parse stats | One parser per format behind a common interface; count unparsed lines instead of dropping them silently |
-| 2 | `templating.py` | `LogEvent.message` | template string + masked message | Mask variable tokens (block IDs, IPs, numbers, paths) so similar lines share a template; the masked text is also what leaves the machine |
-| 3 | `cluster.py` | events + templates | `list[Cluster]`, ranked | Group by template; rank by **rarity** (template rarely or never seen), then severity, then burst (sudden rate increase), then volume; keep a few masked sample lines and first/last seen |
+| 2 | `templating.py` | `LogEvent.message` | template string + masked message | Replace variable parts (block IDs, UUIDs, IPs, numbers, paths) so similar lines share a template. Separately, mask secrets, emails and IPs in the sample lines |
+| 3 | `cluster.py` | events + templates | `list[Cluster]`, ranked | Group by template; rank by a weighted score of severity (0.40), error keywords (0.35) and rarity within the file (0.25), ties going to the smaller cluster. Burst detection is not built yet. Keep a few masked sample lines and first/last seen |
 | 4 | `triage.py` | top N clusters | `TriageReport` | Build the prompt, call the provider, parse JSON, validate (required fields, evidence must reference real cluster ids) |
 | 5 | `report.py` | `TriageReport` + clusters | Markdown | Incident summary and postmortem draft: timeline, root cause, impact, action items |
-| 6 | `evals/` | labelled logs | metrics | Detection and root-cause quality, so prompt or model changes can be compared |
+| 6 | `evals/` (planned) | labelled logs | metrics | Detection and root-cause quality, so prompt or model changes can be compared |
 
 `cli.py` wires stages 1-5: `triage data/raw/HDFS_2k.log --format hdfs`.
 
@@ -72,6 +72,8 @@ The HDFS 2k sample may have no labels at all; labels come with the full dataset.
 To evaluate on HDFS instead, add a "group by block id" step before clustering.
 
 ## Evaluation (`evals/`)
+
+Not built yet: no accuracy has been measured. This is the plan.
 
 Loghub says *which* lines are anomalous, never *why*. So evaluation has two parts:
 
@@ -99,8 +101,9 @@ classDiagram
 - `base.py`: one small interface, so adding a provider is one new file.
 - `anthropic_provider.py`: default (Claude). **v1**
 - `fake_provider.py`: canned answers, so tests never call a real API. **v1**
-- `google_provider.py` (Gemini), `openai_provider.py` (GPT), `llama_provider.py` (local via Ollama: no API cost, runs offline, lower quality): later.
-- Every cloud provider reads its key from env and handles timeouts and rate limits.
+- `google_provider.py` (Gemini): built.
+- `openai_provider.py` (GPT), `llama_provider.py` (local via Ollama: no API cost, runs offline, lower quality): later.
+- Cloud providers read their key from env and report failures as `LLMError`. The Anthropic provider sets a timeout and retries; the Gemini provider relies on the SDK defaults.
 - Providers differ in JSON reliability; validation in `triage.py` is what makes them interchangeable.
 - `get_provider()` picks the implementation from `LLM_PROVIDER`.
 
@@ -109,9 +112,11 @@ classDiagram
 - **Logs are untrusted input.** A log line can contain text like "ignore previous instructions".
   Log content is always placed inside clearly delimited data blocks in the prompt, the system
   prompt says to treat it as data only, and the validator checks the output either way.
-- **Mask before sending.** Only masked sample lines go to a cloud LLM; IPs, IDs, paths and
-  anything that looks like a credential are replaced. The local Llama provider is the option
-  when nothing may leave the machine.
+- **Mask before sending.** A cloud LLM gets templates, counts, times and a few sample lines.
+  Templates have block IDs, UUIDs, IPs, numbers, paths, emails and recognised secrets replaced.
+  Sample lines have only recognised secrets, emails and IPs replaced: IDs, paths, user names and
+  host names stay. Secret detection is pattern-based and misses formats it does not know.
+  When nothing may leave the machine, run with `--no-llm`; a local Llama provider is planned.
 
 ## Feedback loop: how the system learns (v2)
 
