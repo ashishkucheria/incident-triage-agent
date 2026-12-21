@@ -112,6 +112,16 @@ classDiagram
 - **Logs are untrusted input.** A log line can contain text like "ignore previous instructions".
   Log content is always placed inside clearly delimited data blocks in the prompt, the system
   prompt says to treat it as data only, and the validator checks the output either way.
+  The retry prompt says what was wrong without quoting the model's answer, so planted text
+  cannot leave the data block that way.
+- **A fooled model must not do harm.** No prompt rule stops every injection, so the model gets no
+  tools and no access to any system: its answer only ever becomes report text.
+- **Reports are safe to render.** Log text is shown as code and model text is escaped, so neither
+  can add web links, images, HTML or headings (`report.py`). A plain email address in model text
+  may still turn into a mailto link.
+- **Destructive advice is flagged.** Steps such as `DROP TABLE` or `rm -rf` get a warning, and the
+  report gets a banner (`safety.py`). This is a word list: it misses some commands and flags some
+  harmless ones, so a step without a warning still needs a human check.
 - **Mask before sending.** A cloud LLM gets templates, counts, times and a few sample lines.
   Templates have block IDs, UUIDs, IPs, numbers, paths, emails and recognised secrets replaced.
   Sample lines have only recognised secrets, emails and IPs replaced: IDs, paths, user names and

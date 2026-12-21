@@ -31,7 +31,11 @@ Reply with JSON only, no other text, in exactly this shape:
 
 
 class TriageError(Exception):
-    """The model's answer could not be turned into a valid TriageReport."""
+    """The model's answer could not be turned into a valid TriageReport.
+
+    The message goes back to the model in the retry prompt, outside the data fence.
+    So never quote the model's own text in it: a planted instruction could ride along.
+    """
 
 
 # The "<" of anything that looks like our data-fence tag, opening or closing.
@@ -85,7 +89,8 @@ def parse_response(text: str, valid_ids: set[str]) -> TriageReport:
         raise TriageError("evidence must be a non-empty list of cluster id strings")
     unknown = [e for e in evidence if e not in valid_ids]
     if unknown:
-        raise TriageError(f"evidence cites clusters that do not exist: {unknown}")
+        raise TriageError(f"evidence cites {len(unknown)} cluster id(s) that do not exist; "
+                          f"valid ids: {', '.join(sorted(valid_ids))}")
 
     remediation = data.get("remediation")
     if not isinstance(remediation, list) or not all(isinstance(r, str) for r in remediation):
